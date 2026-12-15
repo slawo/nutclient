@@ -46,6 +46,7 @@ public class NutConnectionTests : IAsyncLifetime
         var ex = await Assert.ThrowsAsync<NutException>(
             () => conn.GetVariableAsync("ups1", "nonexistent.var"));
         Assert.Equal(NutErrorKind.Protocol, ex.Kind);
+        Assert.Equal("VAR-NOT-SUPPORTED", ex.ErrorCode);
     }
 
     [Fact]
@@ -261,5 +262,19 @@ public class NutConnectionTests : IAsyncLifetime
 
         var result = await conn.GetVariableAsync("ups1", "ups.status");
         Assert.Equal("OL", result);
+    }
+
+    [Theory]
+    [InlineData("VAR ups1 battery.runtime \"600\"")]
+    [InlineData("VAR ups2 battery.charge \"45\"")]
+    public async Task RejectMismatchedVariable(string response)
+    {
+        _server.GetVarErrorResponse = response;
+        using var conn = CreateConnection();
+        await conn.ConnectAsync();
+        var error = await Assert.ThrowsAsync<NutException>(() =>
+            conn.GetVariableAsync("ups1", "battery.charge"));
+        Assert.Equal(NutErrorKind.Protocol, error.Kind);
+        Assert.Null(error.ErrorCode);
     }
 }

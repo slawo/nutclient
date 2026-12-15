@@ -183,13 +183,24 @@ public class NutMonitorService : BackgroundService
                 Status = await _persistentConn.GetVariableAsync(ups, "ups.status", ct)
             };
 
-            data.BatteryCharge = await GetIntVariableAsync(_persistentConn, ups, "battery.charge", ct);
-            data.BatteryRuntime = await GetIntVariableAsync(_persistentConn, ups, "battery.runtime", ct);
+            try
+            {
+                data.BatteryCharge = await GetIntVariableAsync(_persistentConn, ups, "battery.charge", ct);
+                data.BatteryRuntime = await GetIntVariableAsync(_persistentConn, ups, "battery.runtime", ct);
 
-            if (_config.Monitoring.InputVoltageMinWarn.HasValue)
-                data.InputVoltage = await GetDoubleVariableAsync(_persistentConn, ups, "input.voltage", ct);
-            if (_config.Monitoring.LoadPercentWarn.HasValue)
-                data.Load = await GetIntVariableAsync(_persistentConn, ups, "ups.load", ct);
+                if (_config.Monitoring.InputVoltageMinWarn.HasValue)
+                    data.InputVoltage = await GetDoubleVariableAsync(_persistentConn, ups, "input.voltage", ct);
+                if (_config.Monitoring.LoadPercentWarn.HasValue)
+                    data.Load = await GetIntVariableAsync(_persistentConn, ups, "ups.load", ct);
+            }
+            catch (NutException ex)
+            {
+                // Reconnect next time, but never turn a valid status into a second,
+                // contradictory poll decision because optional data was unavailable.
+                _persistentConn?.Dispose();
+                _persistentConn = null;
+                Log($"Optional telemetry unavailable ({ex.Kind}). Reconnecting next poll.");
+            }
 
             var decision = _stateMachine.HandleStatus(data);
             await ProcessStatusDecisionAsync(decision, ct);
@@ -198,7 +209,7 @@ public class NutMonitorService : BackgroundService
         {
             // Transient errors usually mean the TCP connection is broken or the
             // server timed out. Tear down so the next poll will reconnect+relogin.
-            _persistentConn.Dispose();
+            _persistentConn?.Dispose();
             _persistentConn = null;
             throw;
         }
@@ -219,7 +230,7 @@ public class NutMonitorService : BackgroundService
             var val = await conn.GetVariableAsync(ups, variable, ct);
             return int.TryParse(val, out var result) ? result : null;
         }
-        catch (NutException) { return null; }
+        catch (NutException ex) when (ex.ErrorCode == "VAR-NOT-SUPPORTED") { return null; }
     }
 
     private async Task<double?> GetDoubleVariableAsync(NutConnection conn, string ups, string variable, CancellationToken ct)
@@ -230,7 +241,7 @@ public class NutMonitorService : BackgroundService
             return double.TryParse(val, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var result) ? result : null;
         }
-        catch (NutException) { return null; }
+        catch (NutException ex) when (ex.ErrorCode == "VAR-NOT-SUPPORTED") { return null; }
     }
 
     private async Task ExecuteShutdownAsync(string reason, UpsData data, CancellationToken ct)

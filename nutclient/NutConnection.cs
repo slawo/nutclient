@@ -17,6 +17,7 @@ public enum NutErrorKind
 public class NutException : Exception
 {
     public NutErrorKind Kind { get; }
+    public string? ErrorCode { get; init; }
 
     public NutException(string message, NutErrorKind kind, Exception? inner = null)
         : base(message, inner)
@@ -144,7 +145,7 @@ public class NutConnection : IDisposable
         var resp = await ReadResponseAsync(ct);
 
         // Response format: VAR <ups> <variable> "<value>"
-        if (resp.StartsWith("VAR"))
+        if (resp.StartsWith($"VAR {upsName} {variable} \"", StringComparison.Ordinal) && resp.EndsWith('"'))
         {
             var firstQuote = resp.IndexOf('"');
             var lastQuote = resp.LastIndexOf('"');
@@ -171,7 +172,7 @@ public class NutConnection : IDisposable
                 _ => NutErrorKind.Protocol,
             };
 
-            throw new NutException($"NUT error: {errCode}", kind);
+            throw new NutException($"NUT error: {errCode}", kind) { ErrorCode = errCode };
         }
 
         throw new NutException(
