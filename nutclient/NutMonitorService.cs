@@ -47,7 +47,6 @@ public class NutMonitorService : BackgroundService
         Log("NUT UPS Monitor started");
         Log($"Monitoring {_config.NutServer.UpsName}@{_config.NutServer.Host}:{_config.NutServer.Port}");
         Log($"Shutdown delay: {_config.Monitoring.ShutdownDelaySeconds}s");
-        Log($"Shutdown command: {_config.Monitoring.ShutdownCommand} {_config.Monitoring.ShutdownArguments}");
 
         // SECURITY: warn if the config file (which contains the NUT password) is
         // readable by group or other on Linux. install.sh should set 0600, but a
@@ -249,8 +248,8 @@ public class NutMonitorService : BackgroundService
         if (!string.IsNullOrEmpty(_config.Monitoring.PreShutdownCommand))
         {
             var preArgs = $"{_config.Monitoring.PreShutdownArguments ?? ""} {reason} {charge} {runtime} {statusQuoted}";
-            Log($"RUNNING PRE-SHUTDOWN: {_config.Monitoring.PreShutdownCommand} {preArgs}");
-            RunProcess(_config.Monitoring.PreShutdownCommand, preArgs, "Pre-shutdown");
+            Log($"Running pre-shutdown hook for {reason}");
+            await RunProcessAsync(_config.Monitoring.PreShutdownCommand, preArgs, "Pre-shutdown");
 
             if (_config.Monitoring.PreShutdownDelaySeconds > 0)
             {
@@ -272,8 +271,8 @@ public class NutMonitorService : BackgroundService
         }
 
         var fullArgs = $"{_config.Monitoring.ShutdownArguments} {reason} {charge} {runtime} {statusQuoted}";
-        Log($"EXECUTING SHUTDOWN: {_config.Monitoring.ShutdownCommand} {fullArgs}");
-        RunProcess(_config.Monitoring.ShutdownCommand, fullArgs, "Shutdown");
+        Log($"Running shutdown for {reason}");
+        await RunProcessAsync(_config.Monitoring.ShutdownCommand, fullArgs, "Shutdown");
     }
 
     /// <summary>
@@ -321,7 +320,7 @@ public class NutMonitorService : BackgroundService
         return clean.Length > 0 ? string.Join(" ", clean) : "UNKNOWN";
     }
 
-    private void RunProcess(string command, string arguments, string label)
+    internal async Task<bool> RunProcessAsync(string command, string arguments, string label, int timeoutMs = 120_000)
     {
         try
         {
@@ -335,23 +334,29 @@ public class NutMonitorService : BackgroundService
                 CreateNoWindow = true
             };
 
-            var process = Process.Start(psi);
-            if (process != null)
+            using var process = Process.Start(psi) ?? throw new InvalidOperationException("Process failed to start");
+            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+            var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+            try
             {
-                var stdout = process.StandardOutput.ReadToEnd();
-                var stderr = process.StandardError.ReadToEnd();
-                process.WaitForExit(120_000);
-
-                Log($"{label} process exited with code {process.ExitCode}");
-                if (!string.IsNullOrWhiteSpace(stdout))
-                    Log($"stdout: {stdout.Trim()}");
-                if (!string.IsNullOrWhiteSpace(stderr))
-                    Log($"stderr: {stderr.Trim()}");
+                await Task.WhenAll(process.WaitForExitAsync(), stdout, stderr)
+                    .WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
             }
+            catch (TimeoutException)
+            {
+                Log($"{label} timed out after {timeoutMs}ms");
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+                return false;
+            }
+
+            Log($"{label} process exited with code {process.ExitCode}");
+            return process.ExitCode == 0;
         }
         catch (Exception ex)
         {
             Log($"{label.ToUpper()} FAILED: {ex.Message}");
+            return false;
         }
     }
 
