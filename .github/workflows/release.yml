@@ -5,6 +5,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -23,43 +26,53 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish
-        run: dotnet publish nutclient -c Release -r ${{ matrix.runtime }} -o publish/${{ matrix.runtime }}
-
-      - name: Copy install files
+      - name: Publish and include install files
+        shell: bash
+        env:
+          RUNTIME: ${{ matrix.runtime }}
         run: |
-          cp nutclient/nutclient.json publish/${{ matrix.runtime }}/
-          cp nutclient/nutclient.json.linux-example publish/${{ matrix.runtime }}/
-          cp nutclient/nutclient.service publish/${{ matrix.runtime }}/
-          cp nutclient/install-service.ps1 publish/${{ matrix.runtime }}/
-          cp nutclient/uninstall-service.ps1 publish/${{ matrix.runtime }}/
-          cp -r nutclient/scripts publish/${{ matrix.runtime }}/scripts
-          cp install.sh publish/${{ matrix.runtime }}/
-          cp install.ps1 publish/${{ matrix.runtime }}/
+          # The application ships a systemd unit alongside its project.
+          mapfile -d '' units < <(git ls-files -z -- '*.service')
+          if (( ${#units[@]} != 1 )); then echo "::error::Expected one service unit"; exit 1; fi
+          app=$(dirname "./${units[0]}")
+          shopt -s nullglob
+          projects=("$app"/*.csproj)
+          shopt -u nullglob
+          if (( ${#projects[@]} != 1 )); then echo "::error::Expected one project beside the service unit"; exit 1; fi
+          name=$(basename "${projects[0]}" .csproj)
+          echo "PACKAGE=${name,,}-$RUNTIME" >> "$GITHUB_ENV"
+
+          out="publish/$RUNTIME"
+          dotnet publish "${projects[0]}" -c Release -r "$RUNTIME" -o "$out"
+          cp "${units[0]}" "$app"/*.json.linux-example "$app"/*-service.ps1 "$out/"
+          cp -r "$app/scripts" "$out/"
+          cp install.sh install.ps1 "$out/"
 
       - name: Package (tar.gz)
         if: matrix.archive == 'tar'
         run: |
           cd publish
-          tar czf nutclient-${{ matrix.runtime }}.tar.gz ${{ matrix.runtime }}
+          tar czf "$PACKAGE.tar.gz" ${{ matrix.runtime }}
 
       - name: Package (zip)
         if: matrix.archive == 'zip'
         run: |
           cd publish
-          zip -r nutclient-${{ matrix.runtime }}.zip ${{ matrix.runtime }}
+          zip -r "$PACKAGE.zip" ${{ matrix.runtime }}
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: nutclient-${{ matrix.runtime }}
-          path: publish/nutclient-${{ matrix.runtime }}.*
+          name: ${{ env.PACKAGE }}
+          path: publish/${{ env.PACKAGE }}.*
 
   release:
     needs: build
@@ -69,15 +82,14 @@ jobs:
 
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
 
       - name: Create Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           generate_release_notes: true
           files: |
-            artifacts/nutclient-win-x64/*
-            artifacts/nutclient-linux-x64/*
-            artifacts/nutclient-linux-arm64/*
+            artifacts/*/*.zip
+            artifacts/*/*.tar.gz

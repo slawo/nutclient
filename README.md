@@ -1,6 +1,6 @@
 # NutClient — Cross-Platform NUT UPS Monitor
 
-[![CI](https://github.com/KD5RYN/nutclient/actions/workflows/ci.yml/badge.svg)](https://github.com/KD5RYN/nutclient/actions/workflows/ci.yml)
+[CI runs](../../actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A .NET 8 service that monitors a NUT (Network UPS Tools) server and runs a shutdown script when UPS power is lost. Works on Windows and Linux.
