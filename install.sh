@@ -1,9 +1,9 @@
 #!/bin/bash
-# NutClient Install Script for Linux
+# Linux installer for the UPS monitor
 # Run as root: sudo ./install.sh
 #
-# Installs NutClient to /opt/nutclient and sets up a systemd service.
-# If nutclient.json already exists at the destination, it will NOT be overwritten.
+# Installs the monitor to /opt/$SERVICE and sets up a systemd service.
+# If the configuration file already exists at the destination, it will NOT be overwritten.
 #
 # TESTED ON: Debian 12, Raspberry Pi OS (Debian-based)
 #
@@ -19,11 +19,11 @@
 #       To temporarily allow: sudo setenforce 0 (test only, not for production).
 #       For a permanent fix, create an SELinux policy module.
 #     - If the log directory /var/log is locked down, set LogFile in
-#       nutclient.json to a writable path like /opt/nutclient/nutclient.log.
+#       the configuration file to a writable path.
 #
 #   Synology DSM:
 #     - Synology has its own init system and pre-installed NUT. This script
-#       won't work as-is. Manual install: copy NutClient to /usr/local/bin,
+#       won't work as-is. Manual install: copy the monitor to /usr/local/bin,
 #       create an upstart/systemd unit, or use Task Scheduler to start it.
 #
 #   Alpine / OpenRC-based distros:
@@ -35,10 +35,26 @@
 
 set -e
 
-INSTALL_DIR="/opt/nutclient"
-SCRIPT_DIR="$INSTALL_DIR/scripts"
-SERVICE_FILE="/etc/systemd/system/nutclient.service"
 SOURCE_DIR="$(cd "$(dirname "$0")" && pwd)"
+shopt -s nullglob
+units=("$SOURCE_DIR"/*.service)
+templates=("$SOURCE_DIR"/*.json.linux-example)
+if (( ${#units[@]} != 1 || ${#templates[@]} != 1 )); then
+    echo "Expected one service unit and one Linux configuration template." >&2
+    exit 1
+fi
+SERVICE=$(basename "${units[0]}" .service)
+SERVICE_FILE="/etc/systemd/system/$SERVICE.service"
+INSTALL_DIR="/opt/$SERVICE"
+BINARY=$(sed -n 's/^ExecStart=//p' "${units[0]}")
+if ! grep -Fxq "WorkingDirectory=$INSTALL_DIR" "${units[0]}" ||
+   [[ "$BINARY" != "$INSTALL_DIR/${BINARY##*/}" || ! -f "$SOURCE_DIR/${BINARY##*/}" ]]; then
+    echo "The service unit must point to the packaged binary in its working directory." >&2
+    exit 1
+fi
+SCRIPT_DIR="$INSTALL_DIR/scripts"
+CONFIG="$INSTALL_DIR/$(basename "${templates[0]}" .linux-example)"
+NEEDS_CONFIG=false
 
 if [ "$EUID" -ne 0 ]; then
     echo "Please run as root: sudo ./install.sh"
@@ -53,12 +69,12 @@ if ! command -v systemctl >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "Installing NutClient to $INSTALL_DIR..."
+echo "Installing $SERVICE to $INSTALL_DIR..."
 
 # Stop existing service if running
-if systemctl is-active --quiet nutclient 2>/dev/null; then
-    echo "Stopping existing nutclient service..."
-    systemctl stop nutclient
+if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
+    echo "Stopping existing $SERVICE service..."
+    systemctl stop "$SERVICE"
 fi
 
 # Create directories
@@ -66,27 +82,27 @@ mkdir -p "$INSTALL_DIR"
 mkdir -p "$SCRIPT_DIR"
 
 # Copy binary
-cp "$SOURCE_DIR/NutClient" "$INSTALL_DIR/NutClient"
-chmod +x "$INSTALL_DIR/NutClient"
+cp "$SOURCE_DIR/${BINARY##*/}" "$BINARY"
+chmod +x "$BINARY"
 
 # Copy config — don't overwrite existing
-if [ ! -f "$INSTALL_DIR/nutclient.json" ]; then
-    cp "$SOURCE_DIR/nutclient.json.linux-example" "$INSTALL_DIR/nutclient.json"
-    echo "Created $INSTALL_DIR/nutclient.json from template."
+if [ ! -f "$CONFIG" ]; then
+    cp "${templates[0]}" "$CONFIG"
+    echo "Created $CONFIG from template."
     echo ""
-    echo "*** IMPORTANT: Edit $INSTALL_DIR/nutclient.json before starting the service ***"
+    echo "*** IMPORTANT: Edit $CONFIG before starting the service ***"
     echo "    Set your NUT server host, UPS name, and credentials."
     echo ""
     NEEDS_CONFIG=true
 else
-    echo "Keeping existing $INSTALL_DIR/nutclient.json"
+    echo "Keeping existing $CONFIG"
 fi
 
 # SECURITY: lock down config file permissions — it contains the NUT password
 # in plaintext. Only root should be able to read it.
 # Applied unconditionally so upgrading from an older install also fixes perms.
-chown root:root "$INSTALL_DIR/nutclient.json"
-chmod 600 "$INSTALL_DIR/nutclient.json"
+chown root:root "$CONFIG"
+chmod 600 "$CONFIG"
 
 # Copy shutdown script — don't overwrite existing
 if [ ! -f "$SCRIPT_DIR/graceful-shutdown.sh" ]; then
@@ -98,32 +114,32 @@ else
 fi
 
 # Install systemd service
-cp "$SOURCE_DIR/nutclient.service" "$SERVICE_FILE"
+cp "${units[0]}" "$SERVICE_FILE"
 systemctl daemon-reload
-systemctl enable nutclient
+systemctl enable "$SERVICE"
 
 echo ""
 echo "Installation complete."
 echo ""
-echo "  Binary:  $INSTALL_DIR/NutClient"
-echo "  Config:  $INSTALL_DIR/nutclient.json"
+echo "  Binary:  $BINARY"
+echo "  Config:  $CONFIG"
 echo "  Script:  $SCRIPT_DIR/graceful-shutdown.sh"
-echo "  Service: nutclient.service"
+echo "  Service: $SERVICE.service"
 echo ""
 
 if [ "$NEEDS_CONFIG" = true ]; then
     echo "Edit the config first, then start the service:"
-    echo "  sudo nano $INSTALL_DIR/nutclient.json"
-    echo "  sudo systemctl start nutclient"
+    echo "  sudo nano $CONFIG"
+    echo "  sudo systemctl start $SERVICE"
 else
     echo "Starting service..."
-    systemctl start nutclient
-    systemctl status nutclient --no-pager
+    systemctl start "$SERVICE"
+    systemctl status "$SERVICE" --no-pager
 fi
 
 echo ""
 echo "Commands:"
-echo "  sudo systemctl status nutclient    # check status"
-echo "  sudo systemctl restart nutclient   # restart"
-echo "  journalctl -u nutclient -f         # view logs"
-echo "  cat /var/log/nutclient-status.json # quick status"
+echo "  sudo systemctl status $SERVICE    # check status"
+echo "  sudo systemctl restart $SERVICE   # restart"
+echo "  journalctl -u $SERVICE -f         # view logs"
+echo "  cat /var/log/${SERVICE}-status.json # quick status"

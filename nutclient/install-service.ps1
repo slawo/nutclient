@@ -1,16 +1,13 @@
-# Install NutClient as a Windows Service
+# Install the UPS monitor as a Windows Service
 # Run this script as Administrator
 
 $serviceName = "NutUpsMonitor"
 $displayName = "NUT UPS Monitor"
 $description = "Monitors NUT UPS server and initiates graceful shutdown on power loss"
-$exePath = Join-Path $PSScriptRoot "NutClient.exe"
-
-if (-not (Test-Path $exePath)) {
-    Write-Error "NutClient.exe not found at $exePath"
-    Write-Host "Build first: dotnet publish -c Release"
-    exit 1
-}
+$executables = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.exe')
+if ($executables.Count -ne 1) { throw 'Expected one published application executable.' }
+$binary = $executables[0]
+$exePath = $binary.FullName
 
 # Stop and remove existing service if present
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
@@ -23,7 +20,7 @@ if ($existing) {
 
 # Create the service
 Write-Host "Installing service..."
-sc.exe create $serviceName binPath= "$exePath" start= auto DisplayName= "$displayName"
+New-Service -Name $ServiceName -BinaryPathName ('"{0}"' -f $exePath) -StartupType Automatic -DisplayName $DisplayName | Out-Null
 sc.exe description $serviceName "$description"
 sc.exe failure $serviceName reset= 86400 actions= restart/10000/restart/30000/restart/60000
 
@@ -39,4 +36,4 @@ Write-Host "  Start-Service $serviceName"
 Write-Host "  Stop-Service $serviceName"
 Write-Host "  Get-Service $serviceName"
 Write-Host ""
-Write-Host "View logs: Get-Content C:\Scripts\nutclient.log -Tail 20"
+Write-Host "See the application configuration for the log path."
