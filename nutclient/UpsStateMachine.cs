@@ -62,9 +62,11 @@ public class UpsStateMachine
         var runtimeStr = data.BatteryRuntime.HasValue ? $", runtime: {data.BatteryRuntime}s" : "";
         polls.Add($"UPS status: {status}{chargeStr}{runtimeStr}");
 
-        var isOnBattery = status.Contains("OB");
-        var isLowBattery = status.Contains("LB");
-        var isForcedShutdown = status.Contains("FSD");
+        var flags = status.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var unknown = _config.RequireExplicitOnline && !flags.Contains("OB") && !flags.Contains("OL");
+        var isOnBattery = flags.Contains("OB") || (unknown && _onBattery);
+        var isLowBattery = flags.Contains("LB");
+        var isForcedShutdown = flags.Contains("FSD");
 
         // Transition: AC power → on battery
         if (isOnBattery && !_onBattery)
@@ -94,7 +96,7 @@ public class UpsStateMachine
         }
         else
         {
-            _currentState = isOnBattery ? "On Battery" : "Online";
+            _currentState = isOnBattery ? "On Battery" : unknown ? "Unknown" : "Online";
             AddHistory(status, "poll");
         }
 

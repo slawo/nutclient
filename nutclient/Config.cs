@@ -25,6 +25,7 @@ public class MonitoringConfig
     public string StatusFile { get; set; } = "";
 
     // Optional thresholds — null means disabled
+    public bool RequireExplicitOnline { get; set; }
     public int? BatteryChargePercent { get; set; }     // Shutdown when charge drops below this (e.g., 20)
     public int? BatteryRuntimeSeconds { get; set; }    // Shutdown when runtime drops below this (e.g., 120)
     public int? InputVoltageMinWarn { get; set; }      // Log warning when input voltage drops below this (e.g., 100)
