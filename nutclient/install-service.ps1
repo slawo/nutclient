@@ -1,5 +1,7 @@
 # Install the UPS monitor as a Windows Service
-# Run this script as Administrator
+#Requires -RunAsAdministrator
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\protect-service.ps1"
 
 $serviceName = "NutUpsMonitor"
 $displayName = "NUT UPS Monitor"
@@ -8,6 +10,13 @@ $executables = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.exe')
 if ($executables.Count -ne 1) { throw 'Expected one published application executable.' }
 $binary = $executables[0]
 $exePath = $binary.FullName
+
+Assert-TrustedPath $PSScriptRoot
+Assert-TrustedPath $exePath
+Protect-ServiceConfig (Join-Path $PSScriptRoot ($binary.BaseName.ToLowerInvariant() + '.json'))
+foreach ($path in 'C:\Scripts', 'C:\Scripts\graceful-shutdown.ps1') {
+    if (Test-Path -LiteralPath $path) { Assert-TrustedPath $path }
+}
 
 # Stop and remove existing service if present
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
