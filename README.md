@@ -236,6 +236,7 @@ All settings are in `nutclient.json`, which must be in the same directory as the
 | `BatteryRuntimeSeconds` | Shut down when estimated runtime drops to or below this many seconds (on battery only) | `null` (disabled) |
 | `InputVoltageMinWarn` | Log a warning when input AC voltage drops below this value | `null` (disabled) |
 | `LoadPercentWarn` | Log a warning when UPS load exceeds this % | `null` (disabled) |
+| `RetryFailedShutdown` | Retry a failed shutdown command on the next poll if still triggered. Enable only for idempotent commands. The pre-shutdown hook runs once per outage. | `false` |
 | `DeadTimeSeconds` | If server is unreachable while last known on battery, shut down after this many seconds | `30` |
 | `PreShutdownCommand` | Program to run before the main shutdown command (e.g., send alert, sync) | `null` (disabled) |
 | `PreShutdownArguments` | Arguments for the pre-shutdown command | `null` |

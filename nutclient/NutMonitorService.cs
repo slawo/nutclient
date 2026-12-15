@@ -245,7 +245,7 @@ public class NutMonitorService : BackgroundService
         var statusQuoted = $"\"{safeStatus}\"";
 
         // Run pre-shutdown hook if configured
-        if (!string.IsNullOrEmpty(_config.Monitoring.PreShutdownCommand))
+        if (!_stateMachine.IsRetry && !string.IsNullOrEmpty(_config.Monitoring.PreShutdownCommand))
         {
             var preArgs = $"{_config.Monitoring.PreShutdownArguments ?? ""} {reason} {charge} {runtime} {statusQuoted}";
             Log($"Running pre-shutdown hook for {reason}");
@@ -272,7 +272,8 @@ public class NutMonitorService : BackgroundService
 
         var fullArgs = $"{_config.Monitoring.ShutdownArguments} {reason} {charge} {runtime} {statusQuoted}";
         Log($"Running shutdown for {reason}");
-        await RunProcessAsync(_config.Monitoring.ShutdownCommand, fullArgs, "Shutdown");
+        var success = await RunProcessAsync(_config.Monitoring.ShutdownCommand, fullArgs, "Shutdown");
+        _stateMachine.RecordShutdownResult(success);
     }
 
     /// <summary>

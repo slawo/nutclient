@@ -17,6 +17,7 @@ public class NutServerConfig
 
 public class MonitoringConfig
 {
+    public bool RetryFailedShutdown { get; set; }
     public int PollIntervalSeconds { get; set; } = 5;
     public int ShutdownDelaySeconds { get; set; } = 60;
     public string ShutdownCommand { get; set; } = "shutdown.exe";

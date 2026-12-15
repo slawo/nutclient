@@ -51,4 +51,4 @@ Add-Content -Path $logFile -Value "$timestamp - UPS shutdown initiated (reason: 
 
 # --- Shut down Windows ---
 Add-Content -Path $logFile -Value "$timestamp - Shutting down Windows"
-Stop-Computer -Force
+Stop-Computer -Force -ErrorAction Stop

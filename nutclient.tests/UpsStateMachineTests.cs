@@ -452,4 +452,30 @@ public class UpsStateMachineTests
         Assert.Equal("OB", _sm.History[0].Status);
         Assert.Equal("OL", _sm.History[1].Status);
     }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void RetryOnlyFailedShutdownWhenEnabled(bool enabled, bool success, bool retry)
+    {
+        _config.RetryFailedShutdown = enabled;
+        Assert.NotNull(_sm.HandleStatus(Status("OB LB")).Shutdown);
+        _sm.RecordShutdownResult(success);
+        Assert.Equal(retry, _sm.IsRetry);
+        Assert.Equal(retry, _sm.HandleStatus(Status("OB FSD")).Shutdown != null);
+        _sm.HandleStatus(Status("OL"));
+        Assert.False(_sm.IsRetry);
+    }
+
+    [Fact]
+    public void OnlineRecoveryEndsForcedShutdownRetryEpisode()
+    {
+        _config.RetryFailedShutdown = true;
+        _sm.HandleStatus(Status("OL FSD"));
+        _sm.RecordShutdownResult(false);
+        _sm.HandleStatus(Status("OL CHRG"));
+        Assert.NotNull(_sm.HandleStatus(Status("OB LB")).Shutdown);
+        Assert.False(_sm.IsRetry);
+    }
 }
