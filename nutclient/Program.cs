@@ -56,4 +56,7 @@ builder.Services.AddSingleton(config);
 builder.Services.AddHostedService<NutMonitorService>();
 
 var host = builder.Build();
+var monitor = host.Services.GetServices<IHostedService>().OfType<NutMonitorService>().Single();
 host.Run();
+if (monitor.ExitCode != 0)
+    Environment.ExitCode = monitor.ExitCode;
