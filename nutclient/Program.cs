@@ -22,6 +22,7 @@ try
     var json = File.ReadAllText(configPath);
     config = JsonSerializer.Deserialize<Config>(json)
         ?? throw new Exception("config deserialized to null");
+    config.Monitoring.ValidateTiming();
 }
 catch (JsonException ex)
 {

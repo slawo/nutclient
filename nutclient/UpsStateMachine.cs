@@ -9,12 +9,17 @@ public class UpsStateMachine
     private readonly MonitoringConfig _config;
     private readonly TimeProvider _clock;
 
+    // UTC is for reporting. Durations use the monotonic clock.
+    private long _batteryTimestamp;
+    private long _pollTimestamp;
+
     // UPS state
     private bool _onBattery;
     private DateTimeOffset? _batteryStartTime;
     private bool _shutdownInitiated;
 
     // Connection health
+    private bool _deadTimeTriggered;
     private int _consecutiveFailures;
     private DateTimeOffset? _lastSuccessfulPoll;
     private bool _accessDenied;
@@ -70,7 +75,8 @@ public class UpsStateMachine
         if (isOnBattery && !_onBattery)
         {
             _onBattery = true;
-            _batteryStartTime = _clock.GetUtcNow();
+            _batteryStartTime = data.Observation?.Utc ?? _clock.GetUtcNow();
+            _batteryTimestamp = data.Observation?.Timestamp ?? _clock.GetTimestamp();
             _shutdownInitiated = false;
             _currentState = "On Battery";
             events.Add($"POWER LOSS DETECTED — UPS on battery (status: {status})");
@@ -141,7 +147,7 @@ public class UpsStateMachine
         // Timer expiry — only when timer is enabled (> 0)
         if (_onBattery && !_shutdownInitiated && _batteryStartTime.HasValue && _config.ShutdownDelaySeconds > 0)
         {
-            var elapsed = (_clock.GetUtcNow() - _batteryStartTime.Value).TotalSeconds;
+            var elapsed = _clock.GetElapsedTime(_batteryTimestamp).TotalSeconds;
             if (elapsed >= _config.ShutdownDelaySeconds)
             {
                 _currentState = "Shutting Down";
@@ -160,7 +166,7 @@ public class UpsStateMachine
         else if (_onBattery && !_shutdownInitiated && _batteryStartTime.HasValue)
         {
             // Timer disabled — log how long we've been on battery without a countdown
-            var elapsed = (int)(_clock.GetUtcNow() - _batteryStartTime.Value).TotalSeconds;
+            var elapsed = (int)_clock.GetElapsedTime(_batteryTimestamp).TotalSeconds;
             events.Add($"On battery for {elapsed}s (timer disabled — waiting for threshold, LB, or FSD)");
         }
 
@@ -182,7 +188,7 @@ public class UpsStateMachine
         return new StatusDecision(shutdown, events, polls, _currentState);
     }
 
-    public PollDecision OnPollSuccess()
+    public PollDecision OnPollSuccess(UpsData? report = null)
     {
         var events = new List<string>();
 
@@ -196,8 +202,12 @@ public class UpsStateMachine
             events.Add($"Connection restored after {_consecutiveFailures} failed poll(s)");
         }
 
+        _deadTimeTriggered = false;
         _consecutiveFailures = 0;
         _lastSuccessfulPoll = _clock.GetUtcNow();
+        _pollTimestamp = _clock.GetTimestamp();
+        if (report != null)
+            report.Observation = (_lastSuccessfulPoll.Value, _pollTimestamp);
         return new PollDecision(null, events, new List<string>());
     }
 
@@ -224,7 +234,7 @@ public class UpsStateMachine
 
         if (_lastSuccessfulPoll.HasValue)
         {
-            var downtime = (_clock.GetUtcNow() - _lastSuccessfulPoll.Value).TotalSeconds;
+            var downtime = _clock.GetElapsedTime(_pollTimestamp).TotalSeconds;
             if (_consecutiveFailures == 6)
                 events.Add($"WARNING: UPS server unreachable for {(int)downtime}s");
         }
@@ -236,12 +246,13 @@ public class UpsStateMachine
         // Dead time check
         if (_onBattery && !_shutdownInitiated && _lastSuccessfulPoll.HasValue)
         {
-            var downtime = (_clock.GetUtcNow() - _lastSuccessfulPoll.Value).TotalSeconds;
+            var downtime = _clock.GetElapsedTime(_pollTimestamp).TotalSeconds;
             if (downtime >= _config.DeadTimeSeconds)
             {
                 _currentState = "Shutting Down";
                 events.Add($"DEAD TIME — server unreachable for {(int)downtime}s while on battery, assuming power still out — initiating shutdown");
                 AddHistory("error", "dead_time");
+                _deadTimeTriggered = true;
                 shutdown = new ShutdownAction("dead_time", _lastUpsData);
                 _shutdownInitiated = true;
             }
@@ -255,7 +266,24 @@ public class UpsStateMachine
         _accessDenied = true;
     }
 
+    public TimeSpan? RemainingDeadTime()
+    {
+        if (_deadTimeTriggered || !_config.EnforceDeadTimeDeadline || !_onBattery || _shutdownInitiated ||
+            !_lastSuccessfulPoll.HasValue || _config.DeadTimeSeconds <= 0)
+            return null;
+
+        var remaining = TimeSpan.FromSeconds(_config.DeadTimeSeconds)
+            - _clock.GetElapsedTime(_pollTimestamp);
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
+
     public TimeSpan GetPollDelay()
+    {
+        var delay = GetBackoffDelay();
+        return RemainingDeadTime() is { } left && left < delay ? left : delay;
+    }
+
+    private TimeSpan GetBackoffDelay()
     {
         if (_consecutiveFailures == 0)
             return TimeSpan.FromSeconds(_config.PollIntervalSeconds);
@@ -271,7 +299,7 @@ public class UpsStateMachine
         int? shutdownIn = null;
         if (_onBattery && !_shutdownInitiated && _batteryStartTime.HasValue && _config.ShutdownDelaySeconds > 0)
         {
-            var elapsed = (_clock.GetUtcNow() - _batteryStartTime.Value).TotalSeconds;
+            var elapsed = _clock.GetElapsedTime(_batteryTimestamp).TotalSeconds;
             shutdownIn = Math.Max(0, _config.ShutdownDelaySeconds - (int)elapsed);
         }
 

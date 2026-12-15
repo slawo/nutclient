@@ -22,6 +22,24 @@ public class UpsStateMachineTests
     private static UpsData Status(string status, int? charge = null, int? runtime = null) =>
         new() { Status = status, BatteryCharge = charge, BatteryRuntime = runtime };
 
+    [Theory]
+    [InlineData(true, 5)]
+    [InlineData(false, 20)]
+    public void CapBackoffAtDeadTime(bool enabled, int delay)
+    {
+        _config.EnforceDeadTimeDeadline = enabled;
+        _sm.HandleStatus(Status("OB"));
+        _sm.OnPollSuccess();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        _sm.OnPollFailure("timeout");
+        _clock.Advance(TimeSpan.FromSeconds(15));
+        _sm.OnPollFailure("timeout");
+        Assert.Equal(TimeSpan.FromSeconds(delay), _sm.GetPollDelay());
+        _clock.Advance(TimeSpan.FromSeconds(delay));
+        Assert.Equal("dead_time", _sm.OnPollFailure("timeout").Shutdown?.Reason);
+        Assert.Null(_sm.RemainingDeadTime());
+    }
+
     // --- State transitions ---
 
     [Fact]
