@@ -244,6 +244,7 @@ All settings are in `nutclient.json`, which must be in the same directory as the
 | `PreShutdownDelaySeconds` | Seconds to wait between pre-shutdown and shutdown commands | `5` |
 | `EnforceDeadTimeDeadline` | While on battery, cap poll waits and cancel outstanding network reads at DeadTimeSeconds. The poll interval must be shorter than dead time. Allow additional headroom for network latency. Elapsed times use a monotonic clock. | `false` |
 | `LogMaxBytes` | Rotate log file when it exceeds this size in bytes | `1048576` (1 MB) |
+| `ExitOnAccessDenied` | Stop the host with exit code 1 after writing Access Denied. Configure supervisor restart limits to avoid repeated login attempts. | `false` |
 | `LogLevel` | `"events"` = only state changes, warnings, errors, shutdown; `"all"` = every poll | `"events"` |
 
 **Log level:** In `events` mode (default), the log is silent during normal AC operation — it only writes when something happens (power loss, restore, countdown, warnings, errors, shutdown). Use `"all"` for debugging to see every poll with UPS status. The status file is always updated every poll regardless of log level.

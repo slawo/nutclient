@@ -10,6 +10,7 @@ public class NutMonitorService : BackgroundService
 {
     private readonly ILogger<NutMonitorService> _logger;
     private readonly Config _config;
+    private readonly IHostApplicationLifetime? _lifetime;
     private readonly string _logFile;
     private readonly string _statusFile;
     private readonly UpsStateMachine _stateMachine;
@@ -25,8 +26,9 @@ public class NutMonitorService : BackgroundService
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    public NutMonitorService(ILogger<NutMonitorService> logger, Config config)
+    public NutMonitorService(ILogger<NutMonitorService> logger, Config config, IHostApplicationLifetime? lifetime = null)
     {
+        _lifetime = lifetime;
         _logger = logger;
         _config = config;
         _stateMachine = new UpsStateMachine(config.Monitoring);
@@ -77,6 +79,9 @@ public class NutMonitorService : BackgroundService
             catch (NutException ex) when (ex.Kind == NutErrorKind.AccessDenied)
             {
                 _stateMachine.SetAccessDenied();
+                WriteStatusFile();
+                if (_config.Monitoring.ExitOnAccessDenied)
+                    _lifetime?.StopApplication();
                 Log($"ACCESS DENIED: {ex.Message}");
                 continue;
             }
@@ -122,6 +127,8 @@ public class NutMonitorService : BackgroundService
 
         Log("NUT UPS Monitor stopped");
     }
+
+    internal int ExitCode => _config.Monitoring.ExitOnAccessDenied && _stateMachine.IsAccessDenied ? 1 : 0;
 
     private bool LogAll => _config.Monitoring.LogLevel.Equals("all", StringComparison.OrdinalIgnoreCase);
 

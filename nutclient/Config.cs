@@ -42,6 +42,7 @@ public class MonitoringConfig
     public int PreShutdownDelaySeconds { get; set; } = 5;  // Wait between pre-shutdown and shutdown
 
     // Log rotation
+    public bool ExitOnAccessDenied { get; set; }
     public long LogMaxBytes { get; set; } = 1_048_576;  // 1 MB default
 
     // Log level: "events" (default) = only state changes and actions; "all" = every poll
