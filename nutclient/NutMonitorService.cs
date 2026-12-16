@@ -174,7 +174,8 @@ public class NutMonitorService : BackgroundService
                 _config.NutServer.Host,
                 _config.NutServer.Port,
                 _config.NutServer.Username,
-                _config.NutServer.Password);
+                _config.NutServer.Password,
+                requireTls: _config.NutServer.RequireTls);
 
             try
             {

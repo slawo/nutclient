@@ -266,6 +266,7 @@ All settings are in `nutclient.json`, which must be in the same directory as the
 | `Host` | Hostname or IP of the NUT server |
 | `Port` | NUT server port (default 3493) |
 | `UpsName` | Name of the UPS to monitor (e.g., `ups1`, `ups2`) |
+| `RequireTls` | Set to `true` to require NUT STARTTLS before credentials are sent. The server name must match a certificate trusted by the host. Refusal or verification failure stops that connection without plaintext fallback. Omitted or `false` retains unencrypted TCP. |
 | `Username` | NUT username for authentication |
 | `Password` | NUT password for authentication |
 

@@ -8,6 +8,7 @@ public class Config
 
 public class NutServerConfig
 {
+    public bool RequireTls { get; set; }
     public string Host { get; set; } = "localhost";
     public int Port { get; set; } = 3493;
     public string UpsName { get; set; } = "ups1";

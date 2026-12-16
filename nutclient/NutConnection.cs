@@ -1,4 +1,7 @@
 using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace NutClient;
@@ -38,7 +41,7 @@ public class NutConnection : IDisposable
     private const int MaxLineBytes = 8192;
 
     private TcpClient? _client;
-    private NetworkStream? _stream;
+    private Stream? _stream;
     private StreamWriter? _writer;
 
     private readonly string _host;
@@ -46,16 +49,19 @@ public class NutConnection : IDisposable
     private readonly string _username;
     private readonly string _password;
     private readonly int _connectTimeoutMs;
+    private readonly bool _requireTls;
+    internal X509ChainPolicy? ChainPolicy { get; set; }
 
     public bool IsConnected => _client?.Connected ?? false;
 
-    public NutConnection(string host, int port, string username, string password, int connectTimeoutMs = 5000)
+    public NutConnection(string host, int port, string username, string password, int connectTimeoutMs = 5000, bool requireTls = false)
     {
         _host = host;
         _port = port;
         _username = username;
         _password = password;
         _connectTimeoutMs = connectTimeoutMs;
+        _requireTls = requireTls;
     }
 
     public async Task ConnectAsync(CancellationToken ct = default)
@@ -71,6 +77,19 @@ public class NutConnection : IDisposable
             await _client.ConnectAsync(_host, _port, cts.Token);
 
             _stream = _client.GetStream();
+            if (_requireTls)
+            {
+                // Negotiate before constructing a writer for credentials. Never fall back.
+                await _stream.WriteAsync("STARTTLS\n"u8.ToArray(), cts.Token);
+                if (await ReadResponseAsync(cts.Token) != "OK STARTTLS")
+                    throw new AuthenticationException("Server did not accept STARTTLS.");
+
+                var tls = new SslStream(_stream);
+                _stream = tls;
+                var options = new SslClientAuthenticationOptions { TargetHost = _host };
+                options.CertificateChainPolicy = ChainPolicy;
+                await tls.AuthenticateAsClientAsync(options, cts.Token);
+            }
             _writer = new StreamWriter(_stream, Encoding.ASCII) { AutoFlush = true };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -80,12 +99,23 @@ public class NutConnection : IDisposable
                 $"Connection to {_host}:{_port} timed out after {_connectTimeoutMs}ms",
                 NutErrorKind.Transient);
         }
+        catch (Exception ex) when (_requireTls && ex is (AuthenticationException or IOException))
+        {
+            Disconnect();
+            throw new NutException("Secure connection failed. Check TLS support, server identity and trust.",
+                NutErrorKind.Transient, ex);
+        }
         catch (SocketException ex)
         {
             Disconnect();
             throw new NutException(
                 $"Connection to {_host}:{_port} failed: {ex.Message}",
                 NutErrorKind.Transient, ex);
+        }
+        catch
+        {
+            Disconnect();
+            throw;
         }
 
         // Authenticate
