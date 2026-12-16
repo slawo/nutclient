@@ -42,6 +42,37 @@ public class UpsStateMachineTests
 
     // --- State transitions ---
 
+    [Theory]
+    [InlineData(true, "NOCOMM", true)]
+    [InlineData(true, "OL OB", true)]
+    [InlineData(true, "ALARM", true)]
+    [InlineData(true, "", true)]
+    [InlineData(true, "OL CHRG", false)]
+    [InlineData(false, "NOCOMM", false)]
+    public void ExplicitOnlineControlsRecovery(bool enabled, string report, bool keepTimer)
+    {
+        _config.RequireExplicitOnline = enabled;
+        _sm.HandleStatus(Status("OB"));
+        _clock.Advance(TimeSpan.FromSeconds(60));
+        var result = _sm.HandleStatus(Status(report));
+        Assert.Equal(keepTimer, _sm.IsOnBattery);
+        Assert.Equal(keepTimer, result.Shutdown != null);
+    }
+
+    [Fact]
+    public void UnknownThenDisconnectStillProtectsBattery()
+    {
+        _config.RequireExplicitOnline = true;
+        _sm.HandleStatus(Status("OB"));
+        _sm.OnPollSuccess();
+        var since = _sm.BatteryStartTime;
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        _sm.HandleStatus(Status("NOCOMM"));
+        Assert.Equal(since, _sm.BatteryStartTime);
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal("dead_time", _sm.OnPollFailure("offline").Shutdown?.Reason);
+    }
+
     [Fact]
     public void InitialState_IsStarting()
     {

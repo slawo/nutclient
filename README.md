@@ -232,6 +232,7 @@ All settings are in `nutclient.json`, which must be in the same directory as the
 | `ShutdownArguments` | Arguments passed to shutdown command | Path to shutdown script |
 | `LogFile` | Path to the log file | Windows: `C:\Scripts\nutclient.log`, Linux: `/var/log/nutclient.log` |
 | `StatusFile` | Path to the status JSON file (leave empty for default next to exe) | Windows: `C:\Scripts\nutclient-status.json`, Linux: `/var/log/nutclient-status.json` |
+| `RequireExplicitOnline` | Only an explicit OL restores mains power. Unknown reports keep the battery countdown running and LB/FSD still trigger immediately. | `false` |
 | `BatteryChargePercent` | Shut down when battery charge drops to or below this % (on battery only) | `null` (disabled) |
 | `BatteryRuntimeSeconds` | Shut down when estimated runtime drops to or below this many seconds (on battery only) | `null` (disabled) |
 | `InputVoltageMinWarn` | Log a warning when input AC voltage drops below this value | `null` (disabled) |
