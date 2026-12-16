@@ -10,6 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  installer-policy:
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: ./.github/tests/windows-install.ps1
+
   test:
     # Run once on PRs and again after integration, even if the default branch is renamed.
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch

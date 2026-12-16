@@ -24,6 +24,14 @@ $SourceDir = $PSScriptRoot
 
 Write-Host "Installing $($binary.BaseName) to $InstallDir..."
 
+. "$PSScriptRoot\protect-service.ps1"
+$hook = Join-Path $ScriptsDir 'graceful-shutdown.ps1'
+Initialize-ServiceDirectory $InstallDir
+Initialize-ServiceDirectory $ScriptsDir
+foreach ($path in $exePath, $configPath, $hook) {
+    if (Test-Path -LiteralPath $path) { Assert-TrustedPath $path }
+}
+
 # Stop and remove existing service if present
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($existing) {
@@ -32,10 +40,6 @@ if ($existing) {
     sc.exe delete $ServiceName | Out-Null
     Start-Sleep -Seconds 2
 }
-
-# Create directories
-New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-New-Item -ItemType Directory -Force -Path $ScriptsDir | Out-Null
 
 # Copy binary
 Copy-Item -LiteralPath $binary.FullName -Destination "$exePath" -Force
@@ -55,11 +59,7 @@ if (-not (Test-Path "$configPath")) {
     Write-Host "Keeping existing $configPath"
 }
 
-# SECURITY: lock down config file permissions — it contains the NUT password
-# in plaintext. Strip inherited ACLs (Users get Read by default on C:\) and
-# grant only SYSTEM and Administrators full control.
-# Applied unconditionally so upgrading from an older install also fixes perms.
-icacls $configPath /inheritance:r /grant "SYSTEM:(F)" /grant "Administrators:(F)" | Out-Null
+Protect-ServiceConfig $configPath
 Write-Host "Restricted $configPath to SYSTEM and Administrators only"
 
 # Copy shutdown script — don't overwrite existing
@@ -69,6 +69,9 @@ if (-not (Test-Path "$ScriptsDir\graceful-shutdown.ps1")) {
 } else {
     Write-Host "Keeping existing $ScriptsDir\graceful-shutdown.ps1"
 }
+
+Assert-TrustedPath $exePath
+Assert-TrustedPath $hook
 
 # Install Windows service
 New-Service -Name $ServiceName -BinaryPathName ('"{0}"' -f $exePath) -StartupType Automatic -DisplayName $DisplayName | Out-Null

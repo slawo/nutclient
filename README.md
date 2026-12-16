@@ -30,6 +30,15 @@ A .NET 8 service that monitors a NUT (Network UPS Tools) server and runs a shutd
 
 ---
 
+### Windows service permissions
+
+Use a trusted release directory. Both Windows installers check that the service files and
+the default shutdown hook are owned by SYSTEM or local Administrators and reject
+untrusted write access and linked paths. The installer replaces the configuration
+ACL with SYSTEM and Administrators access only and verifies it before registration.
+Check custom hook locations separately. If a check fails, inspect the existing
+installation before trying again. Keep the bundled permissions helper alongside the installer.
+
 ## Prerequisites
 
 - **NUT server** accessible on the network (port 3493)
