@@ -71,6 +71,10 @@ public class UpsStateMachine
         var isLowBattery = status.Contains("LB");
         var isForcedShutdown = status.Contains("FSD");
 
+        if (!isOnBattery && !isLowBattery && !isForcedShutdown &&
+            status.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("OL"))
+            IsRetry = false;
+
         // Transition: AC power → on battery
         if (isOnBattery && !_onBattery)
         {
@@ -259,6 +263,17 @@ public class UpsStateMachine
         }
 
         return new PollDecision(shutdown, events, new List<string>());
+    }
+
+    public bool IsRetry { get; private set; }
+
+    public void RecordShutdownResult(bool success)
+    {
+        if (success || !_config.RetryFailedShutdown) return;
+        _shutdownInitiated = false;
+        IsRetry = true;
+        _currentState = "Shutdown Failed";
+        AddHistory(_currentUpsStatus, "shutdown failed, retry pending");
     }
 
     public void SetAccessDenied()
