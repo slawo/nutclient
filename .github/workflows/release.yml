@@ -72,24 +72,78 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ env.PACKAGE }}
+          if-no-files-found: error
           path: publish/${{ env.PACKAGE }}.*
 
-  release:
+  sign:
     needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Download release archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Sign and verify each archive and the checksum manifest
+        working-directory: artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(*.zip *.tar.gz)
+          if (( ${#archives[@]} == 0 )); then
+            echo "::error::No release archives found"
+            exit 1
+          fi
+          sha256sum -- "${archives[@]}" > SHA256SUMS
+          for file in "${archives[@]}" SHA256SUMS; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "./$file"
+            cosign verify-blob --bundle "$file.sigstore.json" \
+              --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "./$file"
+          done
+          sha256sum --check SHA256SUMS
+
+      - name: Upload verified release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-release
+          if-no-files-found: error
+          path: |
+            artifacts/*.zip
+            artifacts/*.tar.gz
+            artifacts/SHA256SUMS
+            artifacts/*.sigstore.json
+
+  release:
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download artifacts
+      - name: Download verified release
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
+          name: signed-release
           path: artifacts
 
       - name: Create Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            artifacts/*/*.zip
-            artifacts/*/*.tar.gz
+            artifacts/*.zip
+            artifacts/*.tar.gz
+            artifacts/SHA256SUMS
+            artifacts/*.sigstore.json

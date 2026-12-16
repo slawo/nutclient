@@ -47,6 +47,44 @@ Download the latest release for your platform from [GitHub Releases](../../relea
 - `nutclient-linux-x64.tar.gz` — Linux x64
 - `nutclient-linux-arm64.tar.gz` — Linux ARM64 (Raspberry Pi, Synology)
 
+#### Verify a signed download
+
+Before extracting a release, download the archive and its matching `.sigstore.json`
+bundle from the same release. Install [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/).
+Set the trusted repository, exact release tag and downloaded filename yourself.
+Use the repository that published the release, even if you cloned a fork.
+
+```bash
+repo='OWNER/REPOSITORY'
+tag='v1.2.3'
+file='downloaded-archive.zip'
+cosign verify-blob --bundle "$file.sigstore.json" \
+  --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "./$file"
+```
+
+In PowerShell, use the same values.
+
+```powershell
+$repo = 'OWNER/REPOSITORY'
+$tag = 'v1.2.3'
+$file = 'downloaded-archive.zip'
+$identity = "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag"
+cosign verify-blob --bundle "$file.sigstore.json" --certificate-identity $identity --certificate-oidc-issuer https://token.actions.githubusercontent.com $file
+if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
+```
+
+Proceed only after successful verification. To check the full set, verify
+`SHA256SUMS` with `SHA256SUMS.sigstore.json` the same way, then run
+`sha256sum --check SHA256SUMS` beside all downloaded archives.
+
+The release workflow signs archives and the checksum manifest on `v*` tag pushes
+using GitHub OIDC and Sigstore's public transparency log. No signing key or
+repository secret is required. Restrict who can push release tags. These
+detached signatures cover the whole package and do not provide Windows
+Authenticode publisher recognition.
+
 **Linux:**
 ```bash
 tar xzf nutclient-linux-x64.tar.gz
