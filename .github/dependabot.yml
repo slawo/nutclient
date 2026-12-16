@@ -1,8 +1,8 @@
 version: 2
 updates:
-  # NuGet packages — production project (/nutclient)
+  # NuGet packages — production projects (top-level client folders)
   - package-ecosystem: "nuget"
-    directory: "/nutclient"
+    directories: ["/*client"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -14,9 +14,9 @@ updates:
       - dependency-name: "Microsoft.Extensions.Hosting.*"
         update-types: ["version-update:semver-major"]
 
-  # NuGet packages — test project (/nutclient.tests)
+  # NuGet packages — test projects (top-level .tests folders)
   - package-ecosystem: "nuget"
-    directory: "/nutclient.tests"
+    directories: ["/*.tests"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Graceful Shutdown Script for NUT UPS Monitor (Linux)
-# Called by NutClient when UPS power loss triggers shutdown.
+# Called by the monitor when UPS power loss triggers shutdown.
 #
-# Arguments passed by NutClient:
+# Arguments passed by the monitor:
 #   $1  Reason: timer_expired, low_battery, forced_shutdown, battery_charge, battery_runtime
 #   $2  Battery charge % (-1 if unknown)
 #   $3  Battery runtime in seconds (-1 if unknown)
@@ -14,8 +14,7 @@
 #   - Unmount network shares
 #   - Send notifications
 #
-# Default location: /opt/nutclient/scripts/graceful-shutdown.sh
-# Configured in nutclient.json under Monitoring.ShutdownArguments
+# Configured in the configuration file under Monitoring.ShutdownArguments
 # Must be executable: chmod +x graceful-shutdown.sh
 
 REASON="${1:-unknown}"
@@ -23,7 +22,8 @@ BATTERY_CHARGE="${2:--1}"
 BATTERY_RUNTIME="${3:--1}"
 UPS_STATUS="${4:-}"
 
-LOGFILE="/var/log/nutclient-shutdown.log"
+INSTALL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+LOGFILE="/var/log/${INSTALL_DIR##*/}-shutdown.log"
 TIMESTAMP=$(date "+%Y-%m-%d %H:%M:%S")
 
 echo "$TIMESTAMP - UPS shutdown initiated (reason: $REASON, charge: ${BATTERY_CHARGE}%, runtime: ${BATTERY_RUNTIME}s, status: $UPS_STATUS)" >> "$LOGFILE"

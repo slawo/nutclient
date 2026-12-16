@@ -2,23 +2,37 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
-    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
+    # Run once on PRs and again after integration, even if the default branch is renamed.
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '8.0.x'
 
-      - name: Build
-        run: dotnet build nutclient -c Release
-
-      - name: Test
-        run: dotnet test nutclient.tests --verbosity normal
+      - name: Build and run test projects
+        shell: bash
+        run: |
+          tested=0
+          while IFS= read -r -d '' project; do
+            is_test=$(dotnet msbuild "./$project" -nologo -getProperty:IsTestProject)
+            if [[ ${is_test,,} == true ]]; then
+              dotnet test "./$project" -c Release --verbosity normal
+              tested=1
+            fi
+          done < <(git ls-files -z -- '*.csproj')
+          if (( ! tested )); then echo "::error::No test project found"; exit 1; fi

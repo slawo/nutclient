@@ -1,21 +1,28 @@
-# NutClient Install Script for Windows
+# UPS monitor installer for Windows
 # Run as Administrator: powershell -File install.ps1
 #
-# Installs NutClient to C:\NutClient and sets up a Windows service.
-# If nutclient.json already exists at the destination, it will NOT be overwritten.
+# Sets up a Windows service.
+# If the configuration file already exists at the destination, it will NOT be overwritten.
 
 #Requires -RunAsAdministrator
 
 $ErrorActionPreference = "Stop"
 
-$InstallDir = "C:\NutClient"
+$executables = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.exe')
+if ($executables.Count -ne 1) { throw 'Expected one published application executable.' }
+$binary = $executables[0]
+$configName = $binary.BaseName.ToLowerInvariant() + '.json'
+$sourceConfig = Get-Item -LiteralPath (Join-Path $PSScriptRoot $configName)
+$InstallDir = Join-Path 'C:\' $binary.BaseName
+$exePath = Join-Path $InstallDir $binary.Name
+$configPath = Join-Path $InstallDir $configName
 $ScriptsDir = "C:\Scripts"
 $ServiceName = "NutUpsMonitor"
 $DisplayName = "NUT UPS Monitor"
 $Description = "Monitors NUT UPS server and initiates graceful shutdown on power loss"
 $SourceDir = $PSScriptRoot
 
-Write-Host "Installing NutClient to $InstallDir..."
+Write-Host "Installing $($binary.BaseName) to $InstallDir..."
 
 # Stop and remove existing service if present
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
@@ -31,28 +38,27 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 New-Item -ItemType Directory -Force -Path $ScriptsDir | Out-Null
 
 # Copy binary
-Copy-Item -Path "$SourceDir\NutClient.exe" -Destination "$InstallDir\NutClient.exe" -Force
+Copy-Item -LiteralPath $binary.FullName -Destination "$exePath" -Force
 
 # Copy config — don't overwrite existing
 $NeedsConfig = $false
-if (-not (Test-Path "$InstallDir\nutclient.json")) {
-    Copy-Item -Path "$SourceDir\nutclient.json" -Destination "$InstallDir\nutclient.json"
+if (-not (Test-Path "$configPath")) {
+    Copy-Item -LiteralPath $sourceConfig.FullName -Destination "$configPath"
     Write-Host ""
-    Write-Host "Created $InstallDir\nutclient.json from template." -ForegroundColor Yellow
+    Write-Host "Created $configPath from template." -ForegroundColor Yellow
     Write-Host ""
-    Write-Host "*** IMPORTANT: Edit $InstallDir\nutclient.json before starting the service ***" -ForegroundColor Red
+    Write-Host "*** IMPORTANT: Edit $configPath before starting the service ***" -ForegroundColor Red
     Write-Host "    Set your NUT server host, UPS name, and credentials."
     Write-Host ""
     $NeedsConfig = $true
 } else {
-    Write-Host "Keeping existing $InstallDir\nutclient.json"
+    Write-Host "Keeping existing $configPath"
 }
 
 # SECURITY: lock down config file permissions — it contains the NUT password
 # in plaintext. Strip inherited ACLs (Users get Read by default on C:\) and
 # grant only SYSTEM and Administrators full control.
 # Applied unconditionally so upgrading from an older install also fixes perms.
-$configPath = "$InstallDir\nutclient.json"
 icacls $configPath /inheritance:r /grant "SYSTEM:(F)" /grant "Administrators:(F)" | Out-Null
 Write-Host "Restricted $configPath to SYSTEM and Administrators only"
 
@@ -65,8 +71,7 @@ if (-not (Test-Path "$ScriptsDir\graceful-shutdown.ps1")) {
 }
 
 # Install Windows service
-$exePath = "$InstallDir\NutClient.exe"
-sc.exe create $ServiceName binPath= "$exePath" start= auto DisplayName= "$DisplayName" | Out-Null
+New-Service -Name $ServiceName -BinaryPathName ('"{0}"' -f $exePath) -StartupType Automatic -DisplayName $DisplayName | Out-Null
 sc.exe description $ServiceName "$Description" | Out-Null
 
 # Failure actions: never give up.
@@ -84,15 +89,15 @@ sc.exe failureflag $ServiceName 1 | Out-Null
 Write-Host ""
 Write-Host "Installation complete."
 Write-Host ""
-Write-Host "  Binary:  $InstallDir\NutClient.exe"
-Write-Host "  Config:  $InstallDir\nutclient.json"
+Write-Host "  Binary:  $exePath"
+Write-Host "  Config:  $configPath"
 Write-Host "  Script:  $ScriptsDir\graceful-shutdown.ps1"
 Write-Host "  Service: $DisplayName ($ServiceName)"
 Write-Host ""
 
 if ($NeedsConfig) {
     Write-Host "Edit the config first, then start the service:" -ForegroundColor Yellow
-    Write-Host "  notepad $InstallDir\nutclient.json"
+    Write-Host "  notepad $configPath"
     Write-Host "  Start-Service $ServiceName"
 } else {
     Write-Host "Starting service..."
@@ -105,5 +110,3 @@ Write-Host ""
 Write-Host "Commands:"
 Write-Host "  Get-Service $ServiceName                             # check status"
 Write-Host "  Restart-Service $ServiceName                         # restart"
-Write-Host "  Get-Content C:\Scripts\nutclient.log -Tail 20        # view logs"
-Write-Host "  Get-Content C:\Scripts\nutclient-status.json         # quick status"
