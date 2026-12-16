@@ -27,7 +27,8 @@ public class MockNutServer : IAsyncDisposable
     /// <summary>Set to return this string instead of OK on USERNAME/PASSWORD.</summary>
     public string? AuthErrorResponse { get; set; }
 
-    /// <summary>Set to return this string instead of a VAR response on GET VAR.</summary>
+    /// <summary>Set to return this string instead of a VAR response on optional queries.</summary>
+    public string? OptionalError { get; set; }
     public string? GetVarErrorResponse { get; set; }
 
     /// <summary>If true, close connection immediately after auth succeeds.</summary>
@@ -119,7 +120,11 @@ public class MockNutServer : IAsyncDisposable
                 }
                 else if (line.StartsWith("GET VAR "))
                 {
-                    if (RawGetVarResponse != null)
+                    if (OptionalError != null && !line.EndsWith(" ups.status"))
+                    {
+                        await writer.WriteLineAsync(OptionalError);
+                    }
+                    else if (RawGetVarResponse != null)
                     {
                         // Bypass the StreamWriter and send raw bytes directly so
                         // tests can craft oversized lines, missing newlines, etc.
