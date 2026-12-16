@@ -89,12 +89,12 @@ public class NutConnection : IDisposable
         }
 
         // Authenticate
-        await SendCommandAsync($"USERNAME {_username}");
+        await SendCommandAsync($"USERNAME {_username}", ct);
         var resp = await ReadResponseAsync(ct);
         if (!resp.StartsWith("OK"))
             throw new NutException($"USERNAME rejected: {resp}", NutErrorKind.AccessDenied);
 
-        await SendCommandAsync($"PASSWORD {_password}");
+        await SendCommandAsync($"PASSWORD {_password}", ct);
         resp = await ReadResponseAsync(ct);
         if (!resp.StartsWith("OK"))
             throw new NutException($"PASSWORD rejected: {resp}", NutErrorKind.AccessDenied);
@@ -109,7 +109,7 @@ public class NutConnection : IDisposable
     /// </summary>
     public async Task LoginAsync(string upsName, CancellationToken ct = default)
     {
-        await SendCommandAsync($"LOGIN {upsName}");
+        await SendCommandAsync($"LOGIN {upsName}", ct);
         var resp = await ReadResponseAsync(ct);
 
         if (resp.StartsWith("OK"))
@@ -141,7 +141,7 @@ public class NutConnection : IDisposable
 
     public async Task<string> GetVariableAsync(string upsName, string variable, CancellationToken ct = default)
     {
-        await SendCommandAsync($"GET VAR {upsName} {variable}");
+        await SendCommandAsync($"GET VAR {upsName} {variable}", ct);
         var resp = await ReadResponseAsync(ct);
 
         // Response format: VAR <ups> <variable> "<value>"
@@ -202,12 +202,12 @@ public class NutConnection : IDisposable
 
     public void Dispose() => Disconnect();
 
-    private async Task SendCommandAsync(string command)
+    private async Task SendCommandAsync(string command, CancellationToken ct = default)
     {
         if (_writer == null) throw new InvalidOperationException("Not connected");
         try
         {
-            await _writer.WriteLineAsync(command);
+            await _writer.WriteLineAsync(command.AsMemory(), ct);
         }
         catch (IOException ex)
         {

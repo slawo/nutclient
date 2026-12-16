@@ -14,6 +14,7 @@ public class MockNutServer : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
 
+    public Func<string, Task>? BeforeVariable { get; set; }
     public string UpsName { get; set; } = "ups1";
     public Dictionary<string, string> Variables { get; } = new()
     {
@@ -143,6 +144,7 @@ public class MockNutServer : IAsyncDisposable
                         if (parts.Length == 4)
                         {
                             var varName = parts[3];
+                            if (BeforeVariable != null) await BeforeVariable(varName);
                             if (Variables.TryGetValue(varName, out var value))
                                 await writer.WriteLineAsync($"VAR {parts[2]} {varName} \"{value}\"");
                             else

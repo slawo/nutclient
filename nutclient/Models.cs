@@ -4,6 +4,7 @@ namespace NutClient;
 
 public class UpsData
 {
+    internal (DateTimeOffset Utc, long Timestamp)? Observation { get; set; }
     public string Status { get; set; } = "";
     public int? BatteryCharge { get; set; }
     public int? BatteryRuntime { get; set; }

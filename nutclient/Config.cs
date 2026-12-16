@@ -30,6 +30,7 @@ public class MonitoringConfig
     public int? InputVoltageMinWarn { get; set; }      // Log warning when input voltage drops below this (e.g., 100)
     public int? LoadPercentWarn { get; set; }           // Log warning when load exceeds this (e.g., 80)
 
+    public bool EnforceDeadTimeDeadline { get; set; }
     // Dead time — shutdown if server unreachable while last known on battery
     public int DeadTimeSeconds { get; set; } = 30;
 
@@ -43,4 +44,17 @@ public class MonitoringConfig
 
     // Log level: "events" (default) = only state changes and actions; "all" = every poll
     public string LogLevel { get; set; } = "events";
+
+    public void ValidateTiming()
+    {
+        const int maxDelaySeconds = (int.MaxValue / 1000);
+        if (PollIntervalSeconds is <= 0 or > maxDelaySeconds)
+            throw new ArgumentException("PollIntervalSeconds must be positive and fit a timer.");
+        if (DeadTimeSeconds < 0 || (EnforceDeadTimeDeadline && DeadTimeSeconds > maxDelaySeconds))
+            throw new ArgumentException("DeadTimeSeconds must be nonnegative and fit a timer when enforcement is enabled.");
+        if (EnforceDeadTimeDeadline && PollIntervalSeconds >= DeadTimeSeconds)
+            throw new ArgumentException("PollIntervalSeconds must be less than DeadTimeSeconds when enforcing deadlines.");
+        if (ShutdownDelaySeconds < 0 || PreShutdownDelaySeconds is < 0 or > maxDelaySeconds)
+            throw new ArgumentException("Invalid shutdown delay. Use zero to disable a delay.");
+    }
 }

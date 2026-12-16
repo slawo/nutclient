@@ -240,6 +240,7 @@ All settings are in `nutclient.json`, which must be in the same directory as the
 | `PreShutdownCommand` | Program to run before the main shutdown command (e.g., send alert, sync) | `null` (disabled) |
 | `PreShutdownArguments` | Arguments for the pre-shutdown command | `null` |
 | `PreShutdownDelaySeconds` | Seconds to wait between pre-shutdown and shutdown commands | `5` |
+| `EnforceDeadTimeDeadline` | While on battery, cap poll waits and cancel outstanding network reads at DeadTimeSeconds. The poll interval must be shorter than dead time. Allow additional headroom for network latency. Elapsed times use a monotonic clock. | `false` |
 | `LogMaxBytes` | Rotate log file when it exceeds this size in bytes | `1048576` (1 MB) |
 | `LogLevel` | `"events"` = only state changes, warnings, errors, shutdown; `"all"` = every poll | `"events"` |
 

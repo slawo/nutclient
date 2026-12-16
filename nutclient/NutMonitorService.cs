@@ -63,9 +63,16 @@ public class NutMonitorService : BackgroundService
 
             try
             {
-                await PollUpsStatusAsync(stoppingToken);
-                var decision = _stateMachine.OnPollSuccess();
-                await ProcessPollDecisionAsync(decision, stoppingToken);
+                using var poll = _config.Monitoring.EnforceDeadTimeDeadline
+                    ? CancellationTokenSource.CreateLinkedTokenSource(stoppingToken) : null;
+                if (poll != null && _stateMachine.RemainingDeadTime() is { } remaining)
+                {
+                    if (remaining == TimeSpan.Zero)
+                        throw new TimeoutException("UPS dead time elapsed");
+                    poll.CancelAfter(remaining);
+                }
+                await PollUpsStatusAsync(poll, stoppingToken);
+                WriteStatusFile();
             }
             catch (NutException ex) when (ex.Kind == NutErrorKind.AccessDenied)
             {
@@ -141,8 +148,9 @@ public class NutMonitorService : BackgroundService
             await ExecuteShutdownAsync(s.Reason, s.Data, ct);
     }
 
-    private async Task PollUpsStatusAsync(CancellationToken ct)
+    private async Task PollUpsStatusAsync(CancellationTokenSource? poll, CancellationToken stoppingToken)
     {
+        var ct = poll?.Token ?? stoppingToken;
         var ups = _config.NutServer.UpsName;
 
         // Ensure we have a live persistent connection. If it's null (first run
@@ -175,12 +183,21 @@ public class NutMonitorService : BackgroundService
             _persistentConn = conn;
         }
 
+        UpsData? data = null;
         try
         {
-            var data = new UpsData
+            var status = await _persistentConn.GetVariableAsync(ups, "ups.status", ct);
+            data = new UpsData { Status = status };
+            foreach (var message in _stateMachine.OnPollSuccess(data).EventMessages)
+                Log(message);
+
+            // A fresh power report supersedes the old deadline. Reserve enough
+            // time for the next scheduled poll and its network round trip.
+            if (poll != null)
             {
-                Status = await _persistentConn.GetVariableAsync(ups, "ups.status", ct)
-            };
+                var spare = _config.Monitoring.DeadTimeSeconds - _config.Monitoring.PollIntervalSeconds;
+                poll.CancelAfter(TimeSpan.FromSeconds(spare / 2.0));
+            }
 
             try
             {
@@ -201,8 +218,13 @@ public class NutMonitorService : BackgroundService
                 Log($"Optional telemetry unavailable ({ex.Kind}). Reconnecting next poll.");
             }
 
-            var decision = _stateMachine.HandleStatus(data);
-            await ProcessStatusDecisionAsync(decision, ct);
+        }
+        catch (OperationCanceledException) when (data != null && ct.IsCancellationRequested &&
+                                                     !stoppingToken.IsCancellationRequested)
+        {
+            // A deadline during telemetry must not discard a valid power report.
+            _persistentConn?.Dispose();
+            _persistentConn = null;
         }
         catch (NutException ex) when (ex.Kind == NutErrorKind.Transient)
         {
@@ -220,6 +242,8 @@ public class NutMonitorService : BackgroundService
             _persistentConn = null;
             throw;
         }
+
+        await ProcessStatusDecisionAsync(_stateMachine.HandleStatus(data), stoppingToken);
     }
 
     private async Task<int?> GetIntVariableAsync(NutConnection conn, string ups, string variable, CancellationToken ct)
